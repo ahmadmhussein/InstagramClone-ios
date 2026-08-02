@@ -5,12 +5,13 @@ import FirebaseAuth
 import PhotosUI
 
 class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, UITextViewDelegate {
-    
+
     @IBOutlet weak var postImageView: UIImageView!
     @IBOutlet weak var captionTextView: UITextView!
-    @IBOutlet weak var ContentView: UIView!
+    @IBOutlet weak var userProfileImageView: UIImageView!
+    @IBOutlet weak var userNameLabel: UILabel!
     
-    private let placeholderText = "write caption....."
+    private let placeholderText = "Write a caption..."
     
     private let activityIndicator: UIActivityIndicatorView = {
         let indicator = UIActivityIndicatorView(style: .large)
@@ -21,25 +22,30 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
     
     override func viewDidLoad() {
         super.viewDidLoad()
+        
         setupUI()
         setupImageGesture()
         setupActivityIndicator()
+        fetchCurrentUserData()
+        
         self.navigationItem.hidesBackButton = true
-
-        // إخفاء زر الرجوع من الـ Tab Bar اللي بيحتوي هاي الشاشة (هذا هو السر!)
         self.tabBarController?.navigationItem.hidesBackButton = true
     }
     
     private func setupUI() {
         captionTextView.delegate = self
-        captionTextView.layer.borderWidth = 0.5
-        captionTextView.layer.borderColor = UIColor.lightGray.cgColor
-        captionTextView.layer.cornerRadius = 8
+        captionTextView.isEditable = true
+        captionTextView.isSelectable = true
+        captionTextView.layer.borderWidth = 1.0
+        captionTextView.layer.borderColor = UIColor.systemGray4.cgColor
+        captionTextView.layer.cornerRadius = 12
         
         captionTextView.text = placeholderText
-        captionTextView.textColor = .lightGray
+        captionTextView.textColor = .systemGray
         
-        postImageView.image = UIImage(systemName: "photo.fill")
+        userProfileImageView.layer.cornerRadius = userProfileImageView.frame.height / 2
+        userProfileImageView.clipsToBounds = true
+        userProfileImageView.image = UIImage(systemName: "person.circle.fill")
     }
     
     private func setupActivityIndicator() {
@@ -52,9 +58,37 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
     }
     
     private func setupImageGesture() {
-        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(selectImageTapped))
         postImageView.isUserInteractionEnabled = true
+        let tapGesture = UITapGestureRecognizer(target: self, action: #selector(selectImageTapped))
         postImageView.addGestureRecognizer(tapGesture)
+    }
+    
+    private func fetchCurrentUserData() {
+        guard let userID = Auth.auth().currentUser?.uid else { return }
+        let db = Firestore.firestore()
+        
+        db.collection("users").document(userID).getDocument { [weak self] document, error in
+            guard let self = self else { return }
+            
+            let currentUserEmail = Auth.auth().currentUser?.email ?? "مستخدم"
+            let defaultName = Auth.auth().currentUser?.displayName ?? currentUserEmail.components(separatedBy: "@").first ?? "مستخدم"
+            
+            if let document = document, document.exists, let data = document.data() {
+                self.userNameLabel.text = data["name"] as? String ?? defaultName
+                
+                if let profileUrlString = data["profileImageUrl"] as? String, let url = URL(string: profileUrlString) {
+                    DispatchQueue.global().async {
+                        if let data = try? Data(contentsOf: url), let img = UIImage(data: data) {
+                            DispatchQueue.main.async {
+                                self.userProfileImageView.image = img
+                            }
+                        }
+                    }
+                }
+            } else {
+                self.userNameLabel.text = defaultName
+            }
+        }
     }
     
     @objc private func selectImageTapped() {
@@ -70,35 +104,38 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
     func picker(_ picker: PHPickerViewController, didFinishPicking results: [PHPickerResult]) {
         picker.dismiss(animated: true)
         
-        guard let provider = results.first?.itemProvider, provider.canLoadObject(ofClass: UIImage.self) else { return }
+        guard let result = results.first else { return }
+        let provider = result.itemProvider
         
-        provider.loadObject(ofClass: UIImage.self) { [weak self] image, error in
-            if let selectedImage = image as? UIImage {
-                DispatchQueue.main.async {
-                    self?.postImageView.image = selectedImage
+        if provider.canLoadObject(ofClass: UIImage.self) {
+            provider.loadObject(ofClass: UIImage.self) { [weak self] image, error in
+                if let selectedImage = image as? UIImage {
+                    DispatchQueue.main.async {
+                        self?.postImageView.image = selectedImage
+                    }
                 }
             }
         }
     }
     
-    func textViewDidBeginEditing(_ UITextView: UITextView) {
-        if captionTextView.textColor == .lightGray {
-            captionTextView.text = nil
-            captionTextView.textColor = .black
+    func textViewDidBeginEditing(_ textView: UITextView) {
+        if textView.text == placeholderText && textView.textColor == .systemGray {
+            textView.text = ""
+            textView.textColor = .label
         }
     }
     
-    func textViewDidEndEditing(_ UITextView: UITextView) {
-        if captionTextView.text.isEmpty {
-            captionTextView.text = placeholderText
-            captionTextView.textColor = .lightGray
+    func textViewDidEndEditing(_ textView: UITextView) {
+        if textView.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            textView.text = placeholderText
+            textView.textColor = .systemGray
         }
     }
     
     private func clearFields() {
         postImageView.image = UIImage(systemName: "photo.fill")
         captionTextView.text = placeholderText
-        captionTextView.textColor = .lightGray
+        captionTextView.textColor = .systemGray
     }
     
     private func showSuccessAlert() {
@@ -114,6 +151,10 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
               image != UIImage(systemName: "photo.fill"),
               let imageData = image.jpegData(compressionQuality: 0.5),
               let userID = Auth.auth().currentUser?.uid else {
+            
+            let alert = UIAlertController(title: "تنبيـه", message: "يرجى اختيار صورة للمنشور أولاً.", preferredStyle: .alert)
+            alert.addAction(UIAlertAction(title: "موافق", style: .default))
+            present(alert, animated: true)
             return
         }
         
@@ -121,7 +162,7 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
         activityIndicator.startAnimating()
         
         var caption = captionTextView.text ?? ""
-        if caption == placeholderText && captionTextView.textColor == .lightGray {
+        if caption == placeholderText && captionTextView.textColor == .systemGray {
             caption = ""
         }
         
@@ -130,8 +171,8 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
         db.collection("users").document(userID).getDocument { [weak self] document, error in
             guard let self = self else { return }
             
-            let currentUserEmail = Auth.auth().currentUser?.email ?? "مستخدم_إنستغرام"
-            let defaultName = Auth.auth().currentUser?.displayName ?? currentUserEmail.components(separatedBy: "@").first ?? "مستخدم_إنستغرام"
+            let currentUserEmail = Auth.auth().currentUser?.email ?? "مستخدم"
+            let defaultName = Auth.auth().currentUser?.displayName ?? currentUserEmail.components(separatedBy: "@").first ?? "مستخدم"
             
             var finalUsername = defaultName
             var finalUserImage = "person.circle.fill"
@@ -146,7 +187,7 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
             
             storageRef.putData(imageData, metadata: nil) { metadata, error in
                 if let error = error {
-                    print(error.localizedDescription)
+                    print("Error uploading image: \(error.localizedDescription)")
                     DispatchQueue.main.async {
                         sender.isEnabled = true
                         self.activityIndicator.stopAnimating()
@@ -178,7 +219,7 @@ class AddPostViewController: UIViewController, PHPickerViewControllerDelegate, U
                             self.activityIndicator.stopAnimating()
                             
                             if let error = error {
-                                print(error.localizedDescription)
+                                print("Error saving post: \(error.localizedDescription)")
                             } else {
                                 self.clearFields()
                                 self.showSuccessAlert()

@@ -5,13 +5,17 @@ import SideMenu
 
 class ProfileViewController: UIViewController, UICollectionViewDataSource, UICollectionViewDelegate, UICollectionViewDelegateFlowLayout {
     
+    @IBOutlet weak var usernameLabel2: UILabel!
     @IBOutlet weak var profileImageView: UIImageView!
     @IBOutlet weak var usernameLabel: UILabel!
     @IBOutlet weak var postsCountLabel: UILabel!
     @IBOutlet weak var collectionView: UICollectionView!
     @IBOutlet weak var descriptionLabel: UILabel!
     
-    var userPosts: [String] = []
+    @IBOutlet weak var followersCountLabel: UILabel!
+    @IBOutlet weak var followingCountLabel: UILabel!
+    
+    var userPosts: [Post] = []
     
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -34,11 +38,7 @@ class ProfileViewController: UIViewController, UICollectionViewDataSource, UICol
     }
     
     @objc @IBAction func menuButtonTapped(_ sender: UIBarButtonItem) {
-        guard let menu = storyboard?.instantiateViewController(withIdentifier: "SideMenuID") as? SideMenuNavigationController else {
-            print("خطأ: تأكد من وضع الـ Storyboard ID باسم SideMenuID للشاشة الجانبية")
-            return
-        }
-        
+        guard let menu = storyboard?.instantiateViewController(withIdentifier: "SideMenuID") as? SideMenuNavigationController else { return }
         menu.leftSide = false
         present(menu, animated: true, completion: nil)
     }
@@ -58,12 +58,18 @@ class ProfileViewController: UIViewController, UICollectionViewDataSource, UICol
                 currentUserName = data["name"] as? String ?? defaultName
                 self.descriptionLabel.text = data["bio"] as? String ?? ""
                 
+                let followersArray = data["followers"] as? [String] ?? []
+                let followingArray = data["following"] as? [String] ?? []
+                
+                DispatchQueue.main.async {
+                    self.followersCountLabel?.text = "\(followersArray.count)"
+                    self.followingCountLabel?.text = "\(followingArray.count)"
+                }
+                
                 if let profileImageUrlString = data["profileImageUrl"] as? String, let url = URL(string: profileImageUrlString) {
                     URLSession.shared.dataTask(with: url) { data, response, error in
                         if let data = data, let image = UIImage(data: data) {
-                            DispatchQueue.main.async {
-                                self.profileImageView.image = image
-                            }
+                            DispatchQueue.main.async { self.profileImageView.image = image }
                         }
                     }.resume()
                 } else {
@@ -73,14 +79,21 @@ class ProfileViewController: UIViewController, UICollectionViewDataSource, UICol
                 currentUserName = defaultName
                 self.descriptionLabel.text = ""
                 self.profileImageView.image = UIImage(systemName: "person.circle.fill")
+                
+                DispatchQueue.main.async {
+                    self.followersCountLabel?.text = "0"
+                    self.followingCountLabel?.text = "0"
+                }
             }
             
             self.usernameLabel.text = currentUserName
+            self.usernameLabel2.text = currentUserName
             self.fetchUserPosts(with: currentUserName)
         }
     }
     
     private func fetchUserPosts(with username: String) {
+        guard let currentUID = Auth.auth().currentUser?.uid else { return }
         let db = Firestore.firestore()
         
         db.collection("posts")
@@ -95,9 +108,26 @@ class ProfileViewController: UIViewController, UICollectionViewDataSource, UICol
                 
                 guard let documents = snapshot?.documents else { return }
                 
-                self.userPosts = documents.compactMap { doc -> String? in
+                self.userPosts = documents.compactMap { doc -> Post? in
                     let data = doc.data()
-                    return data["postImage"] as? String
+                    let docId = doc.documentID
+                    
+                    let username = data["username"] as? String ?? "مستخدم"
+                    let userImage = data["userImage"] as? String ?? "person.circle.fill"
+                    let postImage = data["postImage"] as? String ?? ""
+                    let caption = data["caption"] as? String ?? ""
+                    let likesCountInt = data["likesCount"] as? Int ?? 0
+                    
+                    let likedBy = data["likedBy"] as? [String] ?? []
+                    let isLiked = likedBy.contains(currentUID)
+                    
+                    let timestamp = data["timestamp"] as? Timestamp
+                    let date = timestamp?.dateValue() ?? Date()
+                    let formatter = RelativeDateTimeFormatter()
+                    formatter.unitsStyle = .full
+                    let timeAgoString = formatter.localizedString(for: date, relativeTo: Date())
+                    
+                    return Post(id: docId, username: username, userImage: userImage, postImage: postImage, likesCount: "\(likesCountInt)", caption: caption, timeAgo: timeAgoString, isLiked: isLiked)
                 }
                 
                 DispatchQueue.main.async {
@@ -113,8 +143,22 @@ class ProfileViewController: UIViewController, UICollectionViewDataSource, UICol
     
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "GridCell", for: indexPath) as! ProfileGridCell
-        cell.configure(with: userPosts[indexPath.item])
+        cell.configure(with: userPosts[indexPath.item].postImage)
         return cell
+    }
+    
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let selectedPost = userPosts[indexPath.item]
+        performSegue(withIdentifier: "goToPostDetail", sender: selectedPost)
+    }
+    
+    override func prepare(for segue: UIStoryboardSegue, sender: Any?) {
+        if segue.identifier == "goToPostDetail" {
+            if let destVC = segue.destination as? PostDetailViewController,
+               let post = sender as? Post {
+                destVC.post = post
+            }
+        }
     }
     
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
@@ -142,12 +186,9 @@ class ProfileGridCell: UICollectionViewCell {
         if let url = URL(string: urlString) {
             URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
                 if let data = data, let image = UIImage(data: data) {
-                    DispatchQueue.main.async {
-                        self?.gridImageView.image = image
-                    }
+                    DispatchQueue.main.async { self?.gridImageView.image = image }
                 }
-            }
-            .resume()
+            }.resume()
         } else {
             gridImageView.image = UIImage(systemName: "photo")
         }

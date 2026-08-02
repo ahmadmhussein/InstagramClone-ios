@@ -13,6 +13,8 @@ class HomeViewController: UIViewController, UITableViewDataSource, UITableViewDe
         super.viewDidLoad()
         tableView.dataSource = self
         tableView.delegate = self
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 500
         startListeningForPosts()
         
         self.navigationItem.hidesBackButton = true
@@ -134,7 +136,7 @@ class HomeViewController: UIViewController, UITableViewDataSource, UITableViewDe
 
 class PostTableViewCell: UITableViewCell {
     @IBOutlet weak var userProfileImageView: UIImageView!
-    @IBOutlet weak var usernameLabel: UIButton!
+    @IBOutlet weak var usernameLabel: UILabel!
     @IBOutlet weak var postImageView: UIImageView!
     @IBOutlet weak var captionLabel: UILabel!
     @IBOutlet weak var timeAgoLabel: UILabel!
@@ -151,6 +153,10 @@ class PostTableViewCell: UITableViewCell {
     
     override func awakeFromNib() {
         super.awakeFromNib()
+        
+        // 👉 هذا هو السطر اللي بيمنع تغيير لون الخلية عند الضغط عليها
+        self.selectionStyle = .none
+        
         userProfileImageView.layer.cornerRadius = userProfileImageView.frame.height / 2
         userProfileImageView.clipsToBounds = true
     }
@@ -183,7 +189,8 @@ class PostTableViewCell: UITableViewCell {
     }
     
     func configure(with post: Post) {
-        usernameLabel.setTitle(post.username, for: .normal)
+        
+        usernameLabel.text = post.username
         captionLabel.text = "\(post.username) \(post.caption)"
         timeAgoLabel.text = post.timeAgo
         likesCountLabel.text = "\(post.likesCount) likes"

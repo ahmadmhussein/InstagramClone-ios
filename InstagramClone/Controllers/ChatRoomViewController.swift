@@ -1,15 +1,19 @@
 import UIKit
+import MessageKit
+import InputBarAccessoryView
 import FirebaseFirestore
 import FirebaseAuth
 
-class ChatRoomViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+// MARK: - Main View Controller (الكلاس الأساسي)
+class ChatRoomViewController: MessagesViewController {
     
-    @IBOutlet weak var messageTextField: UITextField!
-    @IBOutlet weak var tableView: UITableView!
-    
-    var messages: [Message] = []
+    var messages: [MessageType] = []
     var receiverID: String?
     let db = Firestore.firestore()
+    
+    lazy var currentUser: Sender = {
+        return Sender(senderId: Auth.auth().currentUser?.uid ?? "unknown_id", displayName: "Me")
+    }()
     
     var chatRoomID: String? {
         guard let currentUID = Auth.auth().currentUser?.uid, let receiverUID = receiverID else { return nil }
@@ -18,15 +22,48 @@ class ChatRoomViewController: UIViewController, UITableViewDataSource, UITableVi
     
     override func viewDidLoad() {
         super.viewDidLoad()
-        tableView.dataSource = self
-        tableView.delegate = self
-        tableView.separatorStyle = .none
-        tableView.rowHeight = UITableView.automaticDimension
-        tableView.estimatedRowHeight = 60
+        
+        // ربط المكتبة بالكلاس
+        messagesCollectionView.messagesDataSource = self
+        messagesCollectionView.messagesLayoutDelegate = self
+        messagesCollectionView.messagesDisplayDelegate = self
+        messageInputBar.delegate = self
+        
+        // إخفاء صورة الملف الشخصي بجانب الفقاعات لترتيب الشكل
+        if let layout = messagesCollectionView.collectionViewLayout as? MessagesCollectionViewFlowLayout {
+            layout.textMessageSizeCalculator.outgoingAvatarSize = .zero
+            layout.textMessageSizeCalculator.incomingAvatarSize = .zero
+        }
+        
+        // استدعاء دالة تجهيز شريط الكتابة
+        setupInputBar()
         
         loadMessages()
     }
     
+    // MARK: - Setup Input Bar (تجهيز شريط الكتابة)
+    func setupInputBar() {
+        // 1. تجميل صندوق الكتابة (Box)
+        messageInputBar.inputTextView.backgroundColor = .systemGray6
+        messageInputBar.inputTextView.layer.cornerRadius = 18
+        messageInputBar.inputTextView.layer.borderWidth = 1
+        messageInputBar.inputTextView.layer.borderColor = UIColor.systemGray4.cgColor
+        messageInputBar.inputTextView.textContainerInset = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        messageInputBar.inputTextView.placeholder = "اكتب رسالة..."
+        
+        // إزالة الخط الرمادي الذي يظهر فوق شريط الكتابة أحياناً
+        messageInputBar.separatorLine.isHidden = true
+        messageInputBar.backgroundView.backgroundColor = .systemBackground
+
+        // 2. تغيير زر الإرسال إلى سهم
+        messageInputBar.sendButton.setTitle("", for: .normal)
+        let arrowImage = UIImage(systemName: "paperplane.fill")?.withConfiguration(UIImage.SymbolConfiguration(pointSize: 24, weight: .regular))
+        messageInputBar.sendButton.setImage(arrowImage, for: .normal)
+        messageInputBar.sendButton.tintColor = .systemBlue
+        messageInputBar.sendButton.setSize(CGSize(width: 40, height: 40), animated: false)
+    }
+    
+    // MARK: - Firebase Fetching (جلب البيانات)
     func loadMessages() {
         guard let roomID = chatRoomID else { return }
         
@@ -42,32 +79,63 @@ class ChatRoomViewController: UIViewController, UITableViewDataSource, UITableVi
                 
                 guard let documents = snapshot?.documents else { return }
                 
-                self.messages = documents.compactMap { doc -> Message? in
+                self.messages = documents.compactMap { doc -> MessageType? in
                     let data = doc.data()
                     guard let text = data["text"] as? String,
                           let senderID = data["senderID"] as? String,
                           let timestamp = data["timestamp"] as? Double else { return nil }
                     
-                    let isSender = senderID == Auth.auth().currentUser?.uid
-                    return Message(text: text, isSender: isSender, timestamp: timestamp)
+                    let isSender = senderID == self.currentUser.senderId
+                    let sender = Sender(senderId: senderID, displayName: isSender ? "Me" : "Receiver")
+                    
+                    return Message(
+                        sender: sender,
+                        messageId: doc.documentID,
+                        sentDate: Date(timeIntervalSince1970: timestamp),
+                        kind: .text(text)
+                    )
                 }
                 
                 DispatchQueue.main.async {
-                    self.tableView.reloadData()
-                    if !self.messages.isEmpty {
-                        let indexPath = IndexPath(row: self.messages.count - 1, section: 0)
-                        self.tableView.scrollToRow(at: indexPath, at: .bottom, animated: true)
-                    }
+                    self.messagesCollectionView.reloadData()
+                    // النزول لآخر رسالة تلقائياً عند فتح الشات
+                    self.messagesCollectionView.scrollToLastItem(animated: true)
                 }
             }
     }
+}
+
+// MARK: - MessageKit Extensions (بروتوكولات عرض الرسائل)
+extension ChatRoomViewController: MessagesDataSource, MessagesLayoutDelegate, MessagesDisplayDelegate {
     
-    @IBAction func sendButtonTapped(_ sender: UIButton) {
-        guard let text = messageTextField.text, !text.isEmpty,
-              let roomID = chatRoomID,
+    var currentSender: SenderType {
+        return currentUser
+    }
+    
+    func messageForItem(at indexPath: IndexPath, in messagesCollectionView: MessagesCollectionView) -> MessageType {
+        return messages[indexPath.section]
+    }
+    
+    func numberOfSections(in messagesCollectionView: MessagesCollectionView) -> Int {
+        return messages.count
+    }
+    
+    // تحديد لون الفقاعات
+    func backgroundColor(for message: MessageType, at indexPath: IndexPath, in messagesCollectionView: MessagesCollectionView) -> UIColor {
+        // إذا كانت الرسالة من المستخدم الحالي (أزرق)، وإلا (رمادي فاتح)
+        return isFromCurrentSender(message: message) ? .systemBlue : .systemGray5
+    }
+}
+
+// MARK: - InputBar Extension (بروتوكول زر الإرسال)
+extension ChatRoomViewController: InputBarAccessoryViewDelegate {
+    
+    func inputBar(_ inputBar: InputBarAccessoryView, didPressSendButtonWith text: String) {
+        guard let roomID = chatRoomID,
               let currentUID = Auth.auth().currentUser?.uid else { return }
         
-        messageTextField.text = ""
+        // تفريغ حقل النص مباشرة بعد ضغط إرسال
+        inputBar.inputTextView.text = ""
         
         let messageData: [String: Any] = [
             "text": text,
@@ -75,40 +143,11 @@ class ChatRoomViewController: UIViewController, UITableViewDataSource, UITableVi
             "timestamp": Date().timeIntervalSince1970
         ]
         
+        // رفع الرسالة لفايربيز
         db.collection("chats").document(roomID).collection("messages").addDocument(data: messageData) { error in
             if let error = error {
                 print(error.localizedDescription)
             }
         }
     }
-    
-    func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
-        return messages.count
-    }
-    
-    func tableView(_ tableView: UITableView, cellForRowAt indexPath: IndexPath) -> UITableViewCell {
-        let message = messages[indexPath.row]
-        
-        if message.isSender {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "SenderCell", for: indexPath) as! SenderCell
-            cell.messageLabel.text = message.text
-            cell.bubbleView.layer.cornerRadius = 12
-            return cell
-        } else {
-            let cell = tableView.dequeueReusableCell(withIdentifier: "ReceiverCell", for: indexPath) as! ReceiverCell
-            cell.messageLabel.text = message.text
-            cell.bubbleView.layer.cornerRadius = 12
-            return cell
-        }
-    }
-}
-
-class SenderCell: UITableViewCell {
-    @IBOutlet weak var bubbleView: UIView!
-    @IBOutlet weak var messageLabel: UILabel!
-}
-
-class ReceiverCell: UITableViewCell {
-    @IBOutlet weak var bubbleView: UIView!
-    @IBOutlet weak var messageLabel: UILabel!
 }

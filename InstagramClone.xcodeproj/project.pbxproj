@@ -11,6 +11,7 @@
 		E0526978300EDFC200F3978D /* FirebaseFirestore in Frameworks */ = {isa = PBXBuildFile; productRef = E0526977300EDFC200F3978D /* FirebaseFirestore */; };
 		E052697A300EDFC200F3978D /* FirebaseStorage in Frameworks */ = {isa = PBXBuildFile; productRef = E0526979300EDFC200F3978D /* FirebaseStorage */; };
 		E052697D300EDFD500F3978D /* SideMenu in Frameworks */ = {isa = PBXBuildFile; productRef = E052697C300EDFD500F3978D /* SideMenu */; };
+		E0F6C271301E5388007B6706 /* MessageKit in Frameworks */ = {isa = PBXBuildFile; productRef = E0F6C270301E5388007B6706 /* MessageKit */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -47,6 +48,7 @@
 				E0526978300EDFC200F3978D /* FirebaseFirestore in Frameworks */,
 				E052697D300EDFD500F3978D /* SideMenu in Frameworks */,
 				E052697A300EDFC200F3978D /* FirebaseStorage in Frameworks */,
+				E0F6C271301E5388007B6706 /* MessageKit in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -93,6 +95,7 @@
 				E0526977300EDFC200F3978D /* FirebaseFirestore */,
 				E0526979300EDFC200F3978D /* FirebaseStorage */,
 				E052697C300EDFD500F3978D /* SideMenu */,
+				E0F6C270301E5388007B6706 /* MessageKit */,
 			);
 			productName = InstagramClone;
 			productReference = E05A62B62FEC513200466734 /* InstagramClone.app */;
@@ -125,6 +128,7 @@
 			packageReferences = (
 				E0526974300EDFC200F3978D /* XCRemoteSwiftPackageReference "firebase-ios-sdk" */,
 				E052697B300EDFD500F3978D /* XCRemoteSwiftPackageReference "SideMenu" */,
+				E0F6C26F301E5388007B6706 /* XCRemoteSwiftPackageReference "MessageKit" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = E05A62B72FEC513200466734 /* Products */;
@@ -380,6 +384,14 @@
 				minimumVersion = 6.5.0;
 			};
 		};
+		E0F6C26F301E5388007B6706 /* XCRemoteSwiftPackageReference "MessageKit" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/MessageKit/MessageKit";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 5.0.0;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -402,6 +414,11 @@
 			isa = XCSwiftPackageProductDependency;
 			package = E052697B300EDFD500F3978D /* XCRemoteSwiftPackageReference "SideMenu" */;
 			productName = SideMenu;
+		};
+		E0F6C270301E5388007B6706 /* MessageKit */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = E0F6C26F301E5388007B6706 /* XCRemoteSwiftPackageReference "MessageKit" */;
+			productName = MessageKit;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

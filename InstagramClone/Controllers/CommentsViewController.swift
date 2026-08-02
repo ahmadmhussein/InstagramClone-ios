@@ -8,28 +8,62 @@
 import UIKit
 import FirebaseFirestore
 import FirebaseAuth
+import InputBarAccessoryView
 
-class CommentsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
+class CommentsViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, InputBarAccessoryViewDelegate {
 
     @IBOutlet weak var tableView: UITableView!
-    @IBOutlet weak var commentTextField: UITextField!
-    @IBOutlet weak var sendButton: UIButton!
     
     var postID: String?
     var comments: [Comment] = []
     let db = Firestore.firestore()
+    
+    let commentInputBar = InputBarAccessoryView()
+    
+    override var inputAccessoryView: UIView? {
+        return commentInputBar
+    }
+    
+    override var canBecomeFirstResponder: Bool {
+        return true
+    }
     
     override func viewDidLoad() {
         super.viewDidLoad()
         tableView.delegate = self
         tableView.dataSource = self
         self.title = "Comments"
-        tableView.rowHeight = 85
         
+        tableView.rowHeight = UITableView.automaticDimension
+        tableView.estimatedRowHeight = 80
+        
+        tableView.keyboardDismissMode = .interactive
+        
+        commentInputBar.delegate = self
+        setupInputBar()
         
         fetchComments()
     }
     
+    // MARK: - Setup Input Bar
+    func setupInputBar() {
+        commentInputBar.inputTextView.placeholder = "إضافة تعليق..."
+        commentInputBar.inputTextView.backgroundColor = .systemGray6
+        commentInputBar.inputTextView.layer.cornerRadius = 18
+        commentInputBar.inputTextView.layer.borderWidth = 1
+        commentInputBar.inputTextView.layer.borderColor = UIColor.systemGray4.cgColor
+        commentInputBar.inputTextView.textContainerInset = UIEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
+        
+        commentInputBar.separatorLine.isHidden = true
+        commentInputBar.backgroundView.backgroundColor = .systemBackground
+
+        commentInputBar.sendButton.setTitle("نشر", for: .normal)
+        commentInputBar.sendButton.setTitleColor(.systemBlue, for: .normal)
+        commentInputBar.sendButton.titleLabel?.font = UIFont.boldSystemFont(ofSize: 16)
+        commentInputBar.sendButton.setSize(CGSize(width: 50, height: 40), animated: false)
+    }
+    
+    // MARK: - Firebase Fetching
     func fetchComments() {
         guard let postID = postID else { return }
         
@@ -63,6 +97,7 @@ class CommentsViewController: UIViewController, UITableViewDataSource, UITableVi
             }
     }
     
+    // MARK: - TableView Methods
     func tableView(_ tableView: UITableView, numberOfRowsInSection section: Int) -> Int {
         return comments.count
     }
@@ -74,12 +109,14 @@ class CommentsViewController: UIViewController, UITableViewDataSource, UITableVi
         return cell
     }
     
-    @IBAction func sendButtonTapped(_ sender: UIButton) {
-        guard let text = commentTextField.text, !text.isEmpty,
+    // MARK: - InputBarAccessoryViewDelegate
+    func inputBar(_ inputBar: InputBarAccessoryView, didPressSendButtonWith text: String) {
+        guard !text.isEmpty,
               let postID = postID,
               let currentUID = Auth.auth().currentUser?.uid else { return }
         
-        commentTextField.text = ""
+        inputBar.inputTextView.text = ""
+        
         db.collection("users").document(currentUID).getDocument { [weak self] snapshot, error in
             guard let data = snapshot?.data(),
                   let username = data["name"] as? String else { return }
@@ -98,6 +135,7 @@ class CommentsViewController: UIViewController, UITableViewDataSource, UITableVi
     }
 }
 
+// MARK: - Custom Cell
 class CommentTableViewCell: UITableViewCell {
     
     @IBOutlet weak var userImageView: UIImageView!
@@ -108,8 +146,36 @@ class CommentTableViewCell: UITableViewCell {
     
     override func awakeFromNib() {
         super.awakeFromNib()
-        userImageView.layer.cornerRadius = userImageView.frame.height / 2
+        
+        userImageView.layer.cornerRadius = 20
         userImageView.clipsToBounds = true
+        
+        self.backgroundColor = .systemBackground
+        self.contentView.backgroundColor = .systemBackground
+        usernameLabel.textColor = .label
+        commentLabel.textColor = .label
+        
+        commentLabel.numberOfLines = 0
+        
+        userImageView.translatesAutoresizingMaskIntoConstraints = false
+        usernameLabel.translatesAutoresizingMaskIntoConstraints = false
+        commentLabel.translatesAutoresizingMaskIntoConstraints = false
+        
+        NSLayoutConstraint.activate([
+            userImageView.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 10),
+            userImageView.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            userImageView.widthAnchor.constraint(equalToConstant: 40),
+            userImageView.heightAnchor.constraint(equalToConstant: 40),
+            
+            usernameLabel.leadingAnchor.constraint(equalTo: userImageView.trailingAnchor, constant: 10),
+            usernameLabel.topAnchor.constraint(equalTo: contentView.topAnchor, constant: 10),
+            usernameLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+            
+            commentLabel.leadingAnchor.constraint(equalTo: userImageView.trailingAnchor, constant: 10),
+            commentLabel.topAnchor.constraint(equalTo: usernameLabel.bottomAnchor, constant: 5),
+            commentLabel.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -10),
+            commentLabel.bottomAnchor.constraint(equalTo: contentView.bottomAnchor, constant: -10)
+        ])
     }
     
     override func prepareForReuse() {

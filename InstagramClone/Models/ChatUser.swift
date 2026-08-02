@@ -10,4 +10,5 @@ import Foundation
 struct ChatUser {
     let uid: String
     let name: String
+    var profileImageUrl: String? = nil 
 }

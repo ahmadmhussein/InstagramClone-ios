@@ -2,7 +2,6 @@ import UIKit
 import FirebaseFirestore
 import FirebaseAuth
 
-
 class DirectMessagesViewController: UIViewController, UITableViewDataSource, UITableViewDelegate {
     
     @IBOutlet weak var tableView: UITableView!
@@ -15,7 +14,6 @@ class DirectMessagesViewController: UIViewController, UITableViewDataSource, UIT
         tableView.delegate = self
         tableView.dataSource = self
         fetchUsers()
-        
     }
     
     func fetchUsers() {
@@ -34,9 +32,11 @@ class DirectMessagesViewController: UIViewController, UITableViewDataSource, UIT
                 let data = document.data()
                 let uid = document.documentID
                 let name = data["name"] as? String ?? "مستخدم"
+                let profileImageUrl = data["profileImageUrl"] as? String ?? "" // سحب رابط الصورة
                 
                 if uid != currentUID {
-                    self?.users.append(ChatUser(uid: uid, name: name))
+                    // تمرير الرابط للموديل
+                    self?.users.append(ChatUser(uid: uid, name: name, profileImageUrl: profileImageUrl))
                 }
             }
             
@@ -54,10 +54,8 @@ class DirectMessagesViewController: UIViewController, UITableViewDataSource, UIT
         let cell = tableView.dequeueReusableCell(withIdentifier: "InboxCell", for: indexPath) as! InboxTableViewCell
         let user = users[indexPath.row]
         
-        cell.userNameLabel.text = user.name
-        cell.lastMessageLabel.text = "اضغط لبدء المحادثة..."
-        cell.userImageView.image = UIImage(systemName: "person.circle.fill")
-        cell.userImageView.tintColor = .gray
+        // استخدمنا دالة Configure للترتيب وتحميل الصورة
+        cell.configure(with: user)
         
         return cell
     }
@@ -87,10 +85,41 @@ class InboxTableViewCell: UITableViewCell {
     @IBOutlet weak var userImageView: UIImageView!
     @IBOutlet weak var userNameLabel: UILabel!
     @IBOutlet weak var lastMessageLabel: UILabel!
+    
+    private var imageDataTask: URLSessionDataTask? // عشان نلغي التحميل لو عملت سكرول سريع
 
     override func awakeFromNib() {
         super.awakeFromNib()
         userImageView.layer.cornerRadius = userImageView.frame.height / 2
         userImageView.clipsToBounds = true
+        self.selectionStyle = .none // ضفتها لك عشان الخلية ما يصير لونها رمادي لما تضغط عليها
+    }
+    
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        imageDataTask?.cancel() // إلغاء الصورة القديمة
+        userImageView.image = UIImage(systemName: "person.circle.fill")
+        userImageView.tintColor = .gray
+    }
+    
+    func configure(with user: ChatUser) {
+        userNameLabel.text = user.name
+        lastMessageLabel.text = "اضغط لبدء المحادثة..."
+        
+        // تحميل الصورة من الرابط
+        if let urlString = user.profileImageUrl, !urlString.isEmpty, let url = URL(string: urlString) {
+            imageDataTask = URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
+                if let data = data, let image = UIImage(data: data) {
+                    DispatchQueue.main.async {
+                        self?.userImageView.image = image
+                    }
+                }
+            }
+            imageDataTask?.resume()
+        } else {
+            // الصورة الافتراضية إذا الحساب ما عنده صورة
+            userImageView.image = UIImage(systemName: "person.circle.fill")
+            userImageView.tintColor = .gray
+        }
     }
 }

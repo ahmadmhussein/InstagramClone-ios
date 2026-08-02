@@ -1,26 +1,27 @@
-//
-//  OtherUserProfileViewController.swift
-//  InstagramClone
-//
-//  Created by Ahmad on 30/06/2026.
-//
-
 import UIKit
 import FirebaseFirestore
 import FirebaseAuth
 
 class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate, UICollectionViewDataSource, UICollectionViewDelegateFlowLayout {
-
+    
     @IBOutlet weak var profileImageView: UIImageView!
     @IBOutlet weak var nameLabel: UILabel!
     @IBOutlet weak var bioLabel: UILabel!
     @IBOutlet weak var postsCountLabel: UILabel!
+    
+    @IBOutlet weak var followersCountLabel: UILabel!
+    @IBOutlet weak var followingCountLabel: UILabel!
+    
     @IBOutlet weak var followButton: UIButton!
     @IBOutlet weak var messageButton: UIButton!
     @IBOutlet weak var collectionView: UICollectionView!
     
     var user: ChatUser?
-    var userPosts: [String] = []
+    var userPosts: [Post] = []
+    
+    var isFollowing = false
+    var followersCount = 0
+    
     let db = Firestore.firestore()
     
     override func viewDidLoad() {
@@ -29,11 +30,15 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
         profileImageView.layer.cornerRadius = profileImageView.frame.height / 2
         profileImageView.clipsToBounds = true
         
+        followButton.layer.cornerRadius = 8
+        messageButton.layer.cornerRadius = 8
+        
         collectionView.delegate = self
         collectionView.dataSource = self
         
         setupUserData()
         fetchUserDataAndPosts()
+        checkIfFollowing()
     }
     
     func setupUserData() {
@@ -41,10 +46,12 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
         nameLabel.text = user.name
         bioLabel.text = ""
         postsCountLabel.text = "0"
+        followersCountLabel?.text = "0"
+        followingCountLabel?.text = "0"
     }
     
     private func fetchUserDataAndPosts() {
-        guard let user = user else { return }
+        guard let user = user, let currentUID = Auth.auth().currentUser?.uid else { return }
         
         db.collection("users").document(user.uid).getDocument { [weak self] document, error in
             guard let self = self else { return }
@@ -54,12 +61,20 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
                     self.bioLabel.text = bio
                 }
                 
+                let followersArray = data["followers"] as? [String] ?? []
+                let followingArray = data["following"] as? [String] ?? []
+                
+                self.followersCount = followersArray.count
+                
+                DispatchQueue.main.async {
+                    self.followersCountLabel?.text = "\(self.followersCount)"
+                    self.followingCountLabel?.text = "\(followingArray.count)"
+                }
+                
                 if let profileImageUrlString = data["profileImageUrl"] as? String, let url = URL(string: profileImageUrlString) {
                     URLSession.shared.dataTask(with: url) { data, response, error in
                         if let data = data, let image = UIImage(data: data) {
-                            DispatchQueue.main.async {
-                                self.profileImageView.image = image
-                            }
+                            DispatchQueue.main.async { self.profileImageView.image = image }
                         }
                     }.resume()
                 } else {
@@ -80,9 +95,26 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
                 
                 guard let documents = snapshot?.documents else { return }
                 
-                self.userPosts = documents.compactMap { doc -> String? in
+                self.userPosts = documents.compactMap { doc -> Post? in
                     let data = doc.data()
-                    return data["postImage"] as? String
+                    let docId = doc.documentID
+                    
+                    let username = data["username"] as? String ?? "مستخدم"
+                    let userImage = data["userImage"] as? String ?? "person.circle.fill"
+                    let postImage = data["postImage"] as? String ?? ""
+                    let caption = data["caption"] as? String ?? ""
+                    let likesCountInt = data["likesCount"] as? Int ?? 0
+                    
+                    let likedBy = data["likedBy"] as? [String] ?? []
+                    let isLiked = likedBy.contains(currentUID)
+                    
+                    let timestamp = data["timestamp"] as? Timestamp
+                    let date = timestamp?.dateValue() ?? Date()
+                    let formatter = RelativeDateTimeFormatter()
+                    formatter.unitsStyle = .full
+                    let timeAgoString = formatter.localizedString(for: date, relativeTo: Date())
+                    
+                    return Post(id: docId, username: username, userImage: userImage, postImage: postImage, likesCount: "\(likesCountInt)", caption: caption, timeAgo: timeAgoString, isLiked: isLiked)
                 }
                 
                 DispatchQueue.main.async {
@@ -92,8 +124,58 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
             }
     }
     
+    private func checkIfFollowing() {
+        guard let targetUserID = user?.uid,
+              let currentUserID = Auth.auth().currentUser?.uid else { return }
+        
+        db.collection("users").document(targetUserID).getDocument { [weak self] document, error in
+            if let document = document, document.exists {
+                let followers = document.data()?["followers"] as? [String] ?? []
+                self?.isFollowing = followers.contains(currentUserID)
+                
+                DispatchQueue.main.async {
+                    self?.updateFollowButtonUI()
+                }
+            }
+        }
+    }
+    
+    private func updateFollowButtonUI() {
+        if isFollowing {
+            followButton.setTitle("Unfollow", for: .normal)
+            followButton.backgroundColor = .systemGray5
+            followButton.setTitleColor(.black, for: .normal)
+        } else {
+            followButton.setTitle("Follow", for: .normal)
+            followButton.backgroundColor = .systemBlue
+            followButton.setTitleColor(.white, for: .normal)
+        }
+    }
+    
     @IBAction func followButtonTapped(_ sender: UIButton) {
-        followButton.setTitle("Unfollow", for: .normal)
+        guard let targetUserID = user?.uid,
+              let currentUserID = Auth.auth().currentUser?.uid else { return }
+        
+        isFollowing.toggle()
+        updateFollowButtonUI()
+        
+        if isFollowing {
+            followersCount += 1
+        } else {
+            followersCount -= 1
+        }
+        followersCountLabel?.text = "\(followersCount)"
+        
+        let targetUserRef = db.collection("users").document(targetUserID)
+        let currentUserRef = db.collection("users").document(currentUserID)
+        
+        if isFollowing {
+            targetUserRef.updateData(["followers": FieldValue.arrayUnion([currentUserID])])
+            currentUserRef.updateData(["following": FieldValue.arrayUnion([targetUserID])])
+        } else {
+            targetUserRef.updateData(["followers": FieldValue.arrayRemove([currentUserID])])
+            currentUserRef.updateData(["following": FieldValue.arrayRemove([targetUserID])])
+        }
     }
     
     @IBAction func messageButtonTapped(_ sender: UIButton) {
@@ -107,6 +189,11 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
                 chatVC.title = selectedUser.name
                 chatVC.receiverID = selectedUser.uid
             }
+        } else if segue.identifier == "goToPostDetail" {
+            if let destVC = segue.destination as? PostDetailViewController,
+               let post = sender as? Post {
+                destVC.post = post
+            }
         }
     }
     
@@ -117,9 +204,14 @@ class OtherUserProfileViewController: UIViewController, UICollectionViewDelegate
     func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
         let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "OtherUserPostCell", for: indexPath) as! OtherUserPostCell
         if !userPosts.isEmpty {
-            cell.configure(with: userPosts[indexPath.item])
+            cell.configure(with: userPosts[indexPath.item].postImage)
         }
         return cell
+    }
+    
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        let selectedPost = userPosts[indexPath.item]
+        performSegue(withIdentifier: "goToPostDetail", sender: selectedPost)
     }
     
     func collectionView(_ collectionView: UICollectionView, layout collectionViewLayout: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
@@ -147,12 +239,9 @@ class OtherUserPostCell: UICollectionViewCell {
         if let url = URL(string: urlString) {
             URLSession.shared.dataTask(with: url) { [weak self] data, response, error in
                 if let data = data, let image = UIImage(data: data) {
-                    DispatchQueue.main.async {
-                        self?.postImageView.image = image
-                    }
+                    DispatchQueue.main.async { self?.postImageView.image = image }
                 }
-            }
-            .resume()
+            }.resume()
         } else {
             postImageView.image = UIImage(systemName: "photo")
         }
