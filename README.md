@@ -34,4 +34,4 @@ A feature-rich iOS application that replicates the core functionalities of Insta
 
 1. Clone this repository:
    ```bash
-   git clone [https://github.com/ahmadmhussein/instagram-clone-ios.git](https://github.com/ahmadmhussein/instagram-clone-ios.git)
+   git clone https://github.com/ahmadmhussein/InstagramClone-ios.git
